@@ -78,7 +78,7 @@ class Http(BaseDownloader):
             else:
                 raise
 
-        if self.req.code in (404, 410):
+        if (self.req.code == 404 and not url.startswith("http://www.debriditalia.com/dl")) or self.req.code == 410:
             self.offline()
 
         self.check_download()
@@ -86,6 +86,12 @@ class Http(BaseDownloader):
     def check_download(self):
         errmsg = self.scan_download(
             {
+                "Free error 404 for Website Template": re.compile(
+                    rb"(Free error 404 for Website Template)"
+                ),
+                "Bandwidth limit reached": re.compile(
+                    rb"(Bandwidth limit reached)"
+                ),
                 "Html error": re.compile(
                     rb"\A(?:\s*<.+>)?((?:[\w\s]*(?:[Ee]rror|ERROR)\s*\:?)?\s*\d{3})(?:\Z|\s+)"
                 ),
@@ -98,6 +104,16 @@ class Http(BaseDownloader):
 
         if not errmsg:
             return
+
+        if errmsg == "Free error 404 for Website Template":
+            if self.remove(self.last_download, try_trash=False):
+                self.last_download = ""
+            self.retry(5, 3, self._("Empty file"));
+
+        if errmsg == "Bandwidth limit reached":
+            if self.remove(self.last_download, try_trash=False):
+                self.last_download = ""
+            self.error(errmsg)
 
         try:
             errmsg += " | " + self.last_check.group(1).strip()
