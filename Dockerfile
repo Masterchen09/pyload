@@ -8,7 +8,7 @@
 #           \  /
 #            \/
 
-ARG IMAGE_TAG="3.16"
+ARG IMAGE_TAG="3.25"
 ARG IMAGE_CREATED
 ARG IMAGE_AUTHORS="Walter Purcaro <vuolter@gmail.com>"
 ARG IMAGE_URL="https://github.com/pyload/pyload"
@@ -23,25 +23,26 @@ ARG IMAGE_DESCRIPTION="The free and open-source Download Manager written in pure
 
 
 ARG APK_INSTALL_OPTIONS="--no-cache"
-ARG PIP_INSTALL_OPTIONS="--disable-pip-version-check --no-cache-dir --no-compile --upgrade"
+ARG PIP_INSTALL_OPTIONS="--disable-pip-version-check --no-cache-dir --no-compile --upgrade --break-system-packages"
 
 
 FROM lsiobase/alpine:$IMAGE_TAG AS builder
 
-ARG APK_PACKAGES="curl-dev ffmpeg openssl p7zip python3 sqlite tesseract-ocr"
+ARG APK_INSTALL_OPTIONS
+ARG APK_PACKAGES="curl-dev ffmpeg openssl p7zip python3 py3-pip sqlite tesseract-ocr"
+ARG PIP_INSTALL_OPTIONS
 ARG PIP_PACKAGES="pip packaging setuptools wheel"
 
 RUN echo "**** install binary packages ****" && \
     apk add $APK_INSTALL_OPTIONS $APK_PACKAGES && \
     \
     echo "**** install pip packages ****" && \
-    python3 -m ensurepip && \
-    rm -rf /usr/lib/python*/ensurepip && \
     python3 -m pip install $PIP_INSTALL_OPTIONS $PIP_PACKAGES
 
 
 FROM builder AS wheels_builder
 
+ARG APK_INSTALL_OPTIONS
 ARG APK_PACKAGES="gcc g++ musl-dev python3-dev libffi-dev openssl-dev jpeg-dev zlib-dev libxml2-dev libxslt-dev cargo"
 
 ENV PYCURL_SSL_LIBRARY="openssl"
@@ -58,6 +59,7 @@ RUN echo "**** install build packages ****" && \
 
 FROM builder AS source_builder
 
+ARG PIP_INSTALL_OPTIONS
 ARG PIP_PACKAGES="Babel Jinja2"
 
 COPY . /source
@@ -69,6 +71,8 @@ RUN echo "**** build pyLoad locales ****" && \
 
 
 FROM builder AS package_builder
+
+ARG PIP_INSTALL_OPTIONS
 
 COPY --from=wheels_builder /wheels /wheels
 COPY --from=source_builder /source /source
@@ -95,9 +99,10 @@ RUN echo "**** create s6 service script ****" && \
     mkdir -p /etc/services.d/pyload && \
     echo -e "#!/usr/bin/with-contenv bash\n\n \
     umask 022\n \
-    export PYTHONPATH=\$PYTHONPATH:/usr/local/lib/python3.10/site-packages\n \
+    export PYTHONPATH=\$PYTHONPATH:/usr/local/lib/python3.14/site-packages\n \
     export HOME=/config\n \
     exec s6-setuidgid abc pyload --userdir /config --storagedir /downloads" > /etc/services.d/pyload/run && \
+    chmod +x /etc/services.d/pyload/run && \
     \
     echo "**** cleanup ****" && \
     rm -rf $TEMPDIR && \
@@ -109,6 +114,19 @@ COPY --from=package_builder /package /usr/local
 EXPOSE 8000 9666
 
 VOLUME /config /downloads
+
+ARG IMAGE_TAG
+ARG IMAGE_CREATED
+ARG IMAGE_AUTHORS
+ARG IMAGE_URL
+ARG IMAGE_DOCUMENTATION
+ARG IMAGE_SOURCE
+ARG IMAGE_VERSION
+ARG IMAGE_REVISION
+ARG IMAGE_VENDOR
+ARG IMAGE_LICENSES
+ARG IMAGE_TITLE
+ARG IMAGE_DESCRIPTION
 
 LABEL org.opencontainers.image.created=$IMAGE_CREATED
 LABEL org.opencontainers.image.authors=$IMAGE_AUTHORS
